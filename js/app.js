@@ -1,0 +1,62 @@
+/* Interfaccia: azioni, grafo, schede e rendering. */
+// ---- azioni
+const opts=(f=()=>1,sel)=>S.people.filter(f).map(p=>`<option value="${p.id}"${p.id==sel?' selected':''}>${E(p.name)}</option>`).join('');
+function addP(){const v=$('#np').value.trim();if(v){S.people.push({id:'p'+S.n++,name:v,alive:true});go();$('#np').focus()}}
+function togP(i){S.people[i].alive=!S.people[i].alive;go()}
+function renP(i,v){if(v.trim())S.people[i].name=v.trim();save();DIRTY=true}
+function delP(i){const id=S.people[i].id;S.people.splice(i,1);S.rel=S.rel.filter(r=>r.a!=id&&r.b!=id);S.hold=S.hold.filter(h=>h.p!=id);delete S.wills[id];Object.keys(S.wills).forEach(k=>S.wills[k]=S.wills[k].filter(x=>x.p!=id));S.seq=S.seq.map(e=>e.filter(x=>x!=id)).filter(e=>e.length);go()}
+function addR(){const a=$('#ra').value,b=$('#rb').value,t=$('#rt').value;if(a!=b&&!S.rel.some(r=>r.t==t&&r.a==a&&r.b==b))S.rel.push({t,a,b});go()}
+function addH(){const name=$('#hn').value.trim(),value=+$('#hv').value;if(name&&value>0){S.hold.push({p:$('#hp').value,name,type:$('#ht').value,value,pct:+$('#hq').value||100});go()}}
+function addW(){const d=S.ws||(S.people[0]||{}).id;if(!d)return;(S.wills[d]=S.wills[d]||[]).push({p:$('#wp').value,pct:+$('#wq').value||0});go()}
+function addE(tog){const p=$('#sp').value;if(!p||S.seq.flat().includes(p))return;tog&&S.seq.length?S.seq[S.seq.length-1].push(p):S.seq.push([p]);go()}
+function cmp(){const ids=[...new Set(S.seq.flat())].filter(x=>S.people.find(p=>p.id==x&&p.alive));
+if(ids.length<2||ids.length>6){CMP='<p class=mu>Servono da 2 a 6 persone nella sequenza.</p>';return render()}
+CMPR=perms(ids).map(o=>({o,r:run(o.map(x=>[x]))}));CMPI=-1;return cmpBuild()}
+function cmpBuild(){const rs=CMPR,cols=[...rs[0].r.al];
+CMP='<div class=sc><table><tr><th>Ordine dei decessi'+cols.map(c=>'<th>'+E(nm(c))).join('')+'<th></th></tr>'+rs.map((x,i)=>'<tr'+(i==CMPI?' style="background:var(--ok)"':'')+'><td>'+x.o.map(y=>E(nm(y))).join(' → ')+cols.map(c=>'<td>'+eur(x.r.fin[c])).join('')+'<td><button class=g onclick="CMPI='+i+';cmpBuild()">'+(i==CMPI?'In esame':'Spiega passo passo')+'</button></tr>').join('')+'</table></div>'+(CMPI>=0?'<h3>Passo passo: '+CMPR[CMPI].o.map(y=>E(nm(y))).join(' → ')+'</h3>'+CMPR[CMPI].r.st.map(stepH).join('')+'<h3>Patrimonio finale in questo ordine</h3><table>'+[...CMPR[CMPI].r.al].map(p=>'<tr><td>'+E(nm(p))+'<td>'+eur(CMPR[CMPI].r.fin[p])+'</tr>').join('')+'</table>':'');render()}
+function exp(){const j=JSON.stringify(S,null,1);try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([j],{type:'application/json'}));a.download='successioni.json';a.click()}catch(e){EXPJ=j;render()}}
+function imp(f){const r=new FileReader();r.onload=()=>{try{S=Object.assign({seq:[],wills:{},n:100},JSON.parse(r.result));go()}catch(e){alert('File non valido')}};r.readAsText(f)}
+// ---- grafo
+function graph(){const P=S.people,lv={},rows={},pos={};P.forEach(p=>lv[p.id]=0);
+for(let k=0;k<15;k++)S.rel.forEach(r=>{if(r.t=='f')lv[r.b]=Math.max(lv[r.b],lv[r.a]+1);else lv[r.a]=lv[r.b]=Math.max(lv[r.a],lv[r.b])});
+P.forEach(p=>(rows[lv[p.id]]=rows[lv[p.id]]||[]).push(p.id));let W=1,H=0;Object.values(rows).forEach(r=>W=Math.max(W,r.length));
+Object.entries(rows).forEach(([l,r])=>{const o=[];r.forEach(id=>{if(o.includes(id))return;o.push(id);S.rel.forEach(q=>{if(q.t=='s'&&(q.a==id||q.b==id)){const s=q.a==id?q.b:q.a;if(r.includes(s)&&!o.includes(s))o.push(s)}})});o.forEach((id,i)=>pos[id]=[(i+.5+(W-o.length)/2)*140,l*110+20]);H=Math.max(H,+l)});
+let s=`<svg viewBox="0 0 ${W*140} ${H*110+80}" style="min-width:${Math.min(W*140,860)}px;width:100%" font-family="system-ui,sans-serif">`;
+S.rel.forEach(r=>{const a=pos[r.a],b=pos[r.b];if(a&&b)s+=r.t=='f'?`<path d="M${a[0]} ${a[1]+40}C${a[0]} ${a[1]+75} ${b[0]} ${b[1]-35} ${b[0]} ${b[1]}" fill=none stroke="var(--mu)"/>`:`<line x1=${a[0]} y1=${a[1]+20} x2=${b[0]} y2=${b[1]+20} stroke="var(--pl)" stroke-width=3 stroke-dasharray="7 3"/>`});
+P.forEach(p=>{const[x,y]=pos[p.id];s+=`<g opacity=${p.alive?1:.5}><rect x=${x-60} y=${y} width=120 height=40 rx=4 fill="var(--card)" stroke="var(--ac)"/><text x=${x} y=${y+25} text-anchor=middle fill="var(--fg)" font-size=13>${E(((p.alive?'':'† ')+p.name).slice(0,19))}</text></g>`});
+return s+`</svg><div class=mu>Linea continua: genitore → figlio. Tratteggio viola: coniugi. † = già deceduto.</div>`}
+// ---- risultati
+let TAB='famiglia';
+const setTab=t=>{TAB=t;render();scrollTo(0,0)};
+function delE(i,id){S.seq[i]=S.seq[i].filter(x=>x!=id);S.seq=S.seq.filter(e=>e.length);CMP='';go()}
+const ini=n=>n.trim().split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase(),empty=t=>`<div class=empty>${t}</div>`;
+function stepH(s){return s.res.map(x=>{const D=x.D,rows=[...D.fin.keys()].sort((a,b)=>val(D.fin.get(b))-val(D.fin.get(a))),rv=val(sum(D.R))*100;
+return`<article class=card><header><h3>Muore ${E(nm(x.d))}</h3><span class=tot>${eur(x.tot)}</span></header>${s.e.length>1?`<p class=mu>Muore insieme a ${s.e.filter(y=>y!=x.d).map(y=>E(nm(y))).join(', ')}: non ereditano l'uno dall'altro.</p>`:''}
+<div class=split><i class=rs style="width:${rv}%">${rv?'Riservata '+pc(sum(D.R)):''}</i><i class=dp style="width:${100-rv}%">Disponibile ${pc(D.disp)}</i></div>
+<div class=sc><table><tr><th>Erede<th>Per legge<th>Riservata (legittima)<th>Testamento<th>Quota finale<th>Importo</tr>`+
+rows.map(h=>`<tr><td><b>${E(nm(h))}</b><td>${cell(mul(D.U,D.L.get(h)||Z))}<td class=lg>${cell(D.R.get(h))}<td>${cell(D.T.get(h))}<td>${cell(D.fin.get(h))}<div class=bar><i style="width:${val(D.fin.get(h))*100}%"></i></div><td><b>${eur(x.tot*val(D.fin.get(h)))}</b></tr>`).join('')+
+(x.lost.n>0?`<tr><td><b>Stato</b> (art. 586)<td colspan=3><td>${cell(x.lost)}<td><b>${eur(x.tot*val(x.lost))}</b></tr>`:'')+`</table></div>${D.red?'<p class=w>Il testamento lede la legittima: le quote sono state ridotte (art. 553 ss.).</p>':''}</article>`}).join('')}
+function vFam(){const n=S.people.length;return`<div class=cols><div><section><h2>Persone</h2><div class=r><input id=np placeholder="Nome e cognome" onkeydown="if(event.key=='Enter')addP()"><button onclick=addP()>Aggiungi</button></div>
+${n?S.people.map((p,i)=>`<div class="pc${p.alive?'':' dead'}"><span class=av>${E(ini(p.name))}</span><input value="${E(p.name)}" onchange="renP(${i},this.value)" aria-label="Nome"><button class="pill${p.alive?' on':''}" onclick="togP(${i})">${p.alive?'In vita':'Deceduto'}</button><button class=x onclick="delP(${i})" aria-label="Elimina">×</button></div>`).join(''):empty('Aggiungi le persone coinvolte: chi lascia l\'eredità e chi può riceverla.')}</section>
+<section><h2>Legami</h2>${n>1?`<div class=r><select id=ra>${opts()}</select><select id=rt><option value=f>è genitore di<option value=s>è coniuge di</select><select id=rb>${opts()}</select><button onclick=addR()>Collega</button></div><p class=mu>Collega ogni figlio ai suoi genitori: fratelli e nonni si deducono da qui. «Coniuge» indica un matrimonio in corso.</p>`+S.rel.map((r,i)=>`<div class=it><div>${E(nm(r.a))} <span class=mu>${r.t=='f'?'è genitore di':'è coniuge di'}</span> ${E(nm(r.b))}</div><button class=x onclick="S.rel.splice(${i},1);go()" aria-label="Elimina">×</button></div>`).join(''):empty('Servono almeno due persone per creare un legame.')}</section></div>
+<section class=stick><h2>Albero</h2>${n?`<div class=sc>${graph()}</div>`:empty('L\'albero della famiglia compare qui.')}</section></div>`}
+function vPat(){const n=S.people.length,tot=S.hold.reduce((a,h)=>a+h.value*h.pct/100,0),grp=S.people.map(p=>({p,it:S.hold.map((h,i)=>({h,i})).filter(x=>x.h.p==p.id)})).filter(g=>g.it.length);
+return`<section><h2>Aggiungi un bene</h2>${n?`<div class=r><select id=hp>${opts()}</select><input id=hn placeholder="Bene (es. Casa a Milano)" size=20><select id=ht><option>cash<option>immobile<option>altro</select><input id=hv type=number placeholder="Valore totale €" style="width:150px" onkeydown="if(event.key=='Enter')addH()"><input id=hq type=number value=100 title="Quota di proprietà %" style="width:76px"><span class=mu>% di quota</span><button onclick=addH()>Aggiungi</button></div><p class=mu>Per un bene in comproprietà inserisci il valore totale e la quota di ciascun titolare, una riga per persona.</p>`:empty('Prima aggiungi le persone nella scheda Famiglia.')}</section>
+${S.hold.length?`<div class=stats><div class=stat><span>Patrimonio complessivo</span><b>${eur(tot)}</b></div><div class=stat><span>Beni inseriti</span><b>${S.hold.length}</b></div></div>`:''}
+${grp.map(g=>`<section><div class=gh><h2>${E(g.p.name)}</h2><span class=tot>${eur(g.it.reduce((a,x)=>a+x.h.value*x.h.pct/100,0))}</span></div>${g.it.map(({h,i})=>`<div class=it><div><b>${E(h.name)}</b> <span class=chip style="padding-right:12px">${h.type}</span><div class=mu>quota ${h.pct}% di ${eur(h.value)}</div></div><b>${eur(h.value*h.pct/100)}</b><button class=x onclick="S.hold.splice(${i},1);go()" aria-label="Elimina">×</button></div>`).join('')}</section>`).join('')}`}
+function vTes(){const d=S.ws||(S.people[0]||{}).id,ws=S.wills[d]||[],u=ws.reduce((a,w)=>a+w.pct,0);
+return`<section><h2>Testamento</h2>${S.people.length?`<div class=r>Testamento di <select onchange="S.ws=this.value;go()">${opts(()=>1,d)}</select></div>
+${ws.length?ws.map((w,i)=>`<div class=it><div>${E(nm(w.p))}</div><b>${w.pct}%</b><button class=x onclick="S.wills['${d}'].splice(${i},1);go()" aria-label="Elimina">×</button></div>`).join('')+`<div class=bar><i style="width:${Math.min(u,100)}%"></i></div><p class=mu>Assegnato ${u}%: il resto segue la legge.</p>`:empty('Nessuna disposizione: l\'eredità segue la legge.')}
+<div class=r><select id=wp>${opts()}</select><input id=wq type=number placeholder="% dell'eredità" style="width:150px"><button onclick=addW()>Lascia per testamento</button></div><p class=mu>Le disposizioni sono in percentuale dell'intero patrimonio. Se un testamento è inferiore alla quota riservata a un legittimario, viene ridotto.</p>`:empty('Prima aggiungi le persone nella scheda Famiglia.')}</section>`}
+function vSim(){const R=run(S.seq),al=S.people.filter(p=>p.alive).length;
+return`<section><h2>Ordine dei decessi</h2>${al?`<div class=r><select id=sp>${opts(p=>p.alive)}</select><button onclick=addE(0)>Muore dopo</button><button class=g onclick=addE(1)>Muore insieme all'ultimo</button></div>`:empty('Nessuna persona in vita da simulare.')}
+${S.seq.length?`<div class=tl>${S.seq.map((e,i)=>`<div class=ev><span class=n>${i+1}</span>${e.map(id=>`<span class=chip>${E(nm(id))}<button class=x onclick="delE(${i},'${id}')" aria-label="Rimuovi">×</button></span>`).join('<span class=mu>e</span>')}</div>`).join('<span class=ar>→</span>')}</div><div class=r><button class=g onclick="S.seq=[];CMP='';go()">Azzera</button><button class=g onclick=cmp()>Confronta tutti gli ordini</button></div>`:(al?empty('Scegli chi muore per primo, poi aggiungi gli altri nell\'ordine in cui avvengono.'):'')}
+<p class=mu>Per legge = quota senza testamento. Riservata = legittima, che il testamento non può ridurre. Chi muore insieme non eredita dagli altri (art. 4 c.c.).</p></section>
+${R.st.map(stepH).join('')}
+${S.seq.length?`<section><h2>Patrimonio finale</h2><div class=stats>${[...R.al].map(p=>`<div class=stat><span>${E(nm(p))}</span><b>${eur(R.fin[p])}</b></div>`).join('')}${R.stato?`<div class=stat><span>Stato</span><b>${eur(R.stato)}</b></div>`:''}</div></section>`:''}
+${CMP?`<section><h2>Confronto degli ordini</h2>${CMP}</section>`:''}`}
+function render(){const V={famiglia:vFam,patrimonio:vPat,testamenti:vTes,simulazione:vSim},T=[['famiglia','Famiglia'],['patrimonio','Patrimonio'],['testamenti','Testamenti'],['simulazione','Simulazione']];
+$('#app').innerHTML=`<header class=top><div class=brand>Successioni<small>Simulatore della successione italiana</small></div><div class=acts><button class=g onclick=exp()>Esporta</button><label class="btn g">Importa<input type=file accept=.json hidden onchange="imp(this.files[0])"></label></div><nav>${T.map(([k,l])=>`<button class="tab${k==TAB?' on':''}" onclick="setTab('${k}')">${l}</button>`).join('')}</nav></header>
+${EXPJ?'<section><h2>Esporta: copia questo testo e salvalo in un file .json</h2><textarea readonly rows=8 style="width:100%" onclick="this.select()">'+E(EXPJ)+'</textarea></section>':''}<div class=pg>${V[TAB]()}</div><p class="mu foot">Stima a scopo didattico, non consulenza legale. Regime: separazione dei beni. Non gestiti: parenti oltre il 2º grado collaterale, rinuncia, indegnità, diritto di abitazione, donazioni, debiti.</p>`}
+
+render();
