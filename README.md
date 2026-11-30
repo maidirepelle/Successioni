@@ -20,8 +20,8 @@ Add people, family links and assets, then simulate deaths in sequence or simulta
 ## Usage
 
 Static site, no build step. Open `index.html` in a browser, or deploy it.
-
 All data stays in the visitor's browser. There is no server and nothing is collected.
+Export/Import with the feature available top right in the UI
 
 ## Structure
 
